@@ -12,7 +12,8 @@ part of 'weekly_providers.dart';
 @ProviderFor(SelectedWeek)
 final selectedWeekProvider = SelectedWeekProvider._();
 
-final class SelectedWeekProvider extends $NotifierProvider<SelectedWeek, DateTime> {
+final class SelectedWeekProvider
+    extends $NotifierProvider<SelectedWeek, DateTime> {
   SelectedWeekProvider._()
     : super(
         from: null,
@@ -33,7 +34,10 @@ final class SelectedWeekProvider extends $NotifierProvider<SelectedWeek, DateTim
 
   /// {@macro riverpod.override_with_value}
   Override overrideWithValue(DateTime value) {
-    return $ProviderOverride(origin: this, providerOverride: $SyncValueProvider<DateTime>(value));
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<DateTime>(value),
+    );
   }
 }
 
@@ -47,7 +51,12 @@ abstract class _$SelectedWeek extends $Notifier<DateTime> {
     final ref = this.ref as $Ref<DateTime, DateTime>;
     final element =
         ref.element
-            as $ClassProviderElement<AnyNotifier<DateTime, DateTime>, DateTime, Object?, Object?>;
+            as $ClassProviderElement<
+              AnyNotifier<DateTime, DateTime>,
+              DateTime,
+              Object?,
+              Object?
+            >;
     return element.handleCreate(ref, build);
   }
 }
