@@ -28,5 +28,19 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<!-- Google Sign-In OAuth redirect URL scheme: the reversed form of the
+	     macOS OAuth Client ID from Google Cloud Console (e.g. a client ID of
+	     "123-abc.apps.googleusercontent.com" becomes
+	     "com.googleusercontent.apps.123-abc"). Required for sign-in to
+	     complete on macOS; see lib/core/config/google_config.dart. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>REPLACE_WITH_REVERSED_CLIENT_ID</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

@@ -23,6 +23,10 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../data/db/app_database.dart';
 import '../../../data/providers.dart';
+import '../../calendar_sync/application/google_auth_controller.dart';
+import '../../calendar_sync/application/google_calendar_providers.dart';
+import '../../calendar_sync/domain/google_calendar_event.dart';
+import '../../calendar_sync/presentation/google_account_sheet.dart';
 import '../application/daily_providers.dart';
 
 const double _hourHeight = 60.0;
@@ -79,6 +83,10 @@ class DailyPlannerScreen extends ConsumerWidget {
     final blocksAsync = ref.watch(timeBlocksForDayProvider(selectedDay));
     final weekStart = startOfWeek(selectedDay);
     final todosAsync = ref.watch(weeklyTodosForWeekProvider(weekStart));
+    final googleAuth = ref.watch(googleAuthControllerProvider);
+    final googleDay = googleAuth.authorized
+        ? ref.watch(googleCalendarDayProvider(selectedDay)).asData?.value
+        : null;
 
     return Scaffold(
       appBar: AppBar(
@@ -92,6 +100,11 @@ class DailyPlannerScreen extends ConsumerWidget {
         centerTitle: true,
         actions: [
           IconButton(
+            icon: Icon(googleAuth.authorized ? Icons.cloud_done : Icons.cloud_outlined),
+            tooltip: 'Google Calendar',
+            onPressed: () => showGoogleAccountSheet(context),
+          ),
+          IconButton(
             icon: const Icon(Icons.chevron_right),
             onPressed: () => ref
                 .read(selectedDayProvider.notifier)
@@ -101,11 +114,17 @@ class DailyPlannerScreen extends ConsumerWidget {
       ),
       body: Column(
         children: [
+          if (googleDay != null && googleDay.allDayTitles.isNotEmpty)
+            _AllDayEventsBanner(titles: googleDay.allDayTitles),
           Expanded(
             child: blocksAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) => Center(child: Text('Error: $e')),
-              data: (blocks) => _DayGrid(day: selectedDay, blocks: blocks),
+              data: (blocks) => _DayGrid(
+                day: selectedDay,
+                blocks: blocks,
+                googleEvents: googleDay?.timed ?? const [],
+              ),
             ),
           ),
           _WeeklyTodoPanel(todosAsync: todosAsync),
@@ -115,11 +134,40 @@ class DailyPlannerScreen extends ConsumerWidget {
   }
 }
 
+class _AllDayEventsBanner extends StatelessWidget {
+  const _AllDayEventsBanner({required this.titles});
+
+  final List<String> titles;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      color: scheme.secondaryContainer,
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          for (final title in titles)
+            Chip(
+              visualDensity: VisualDensity.compact,
+              avatar: const Icon(Icons.event, size: 14),
+              label: Text(title, style: const TextStyle(fontSize: 11)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _DayGrid extends ConsumerStatefulWidget {
-  const _DayGrid({required this.day, required this.blocks});
+  const _DayGrid({required this.day, required this.blocks, this.googleEvents = const []});
 
   final DateTime day;
   final List<TimeBlock> blocks;
+  final List<GoogleCalendarEvent> googleEvents;
 
   @override
   ConsumerState<_DayGrid> createState() => _DayGridState();
@@ -134,7 +182,13 @@ class _DayGridState extends ConsumerState<_DayGrid> {
     return _snapMinutesTo15(local.dy / _minuteHeight);
   }
 
-  Future<void> _createFreeformAt(int startMinute) async {
+  Future<void> _createFreeformAt(int rawStartMinute) async {
+    // A tap within the last 7 minutes of the day snaps to exactly
+    // _minutesPerDay (midnight); without this clamp the block below would
+    // get start == end == _minutesPerDay, a zero-duration block that's
+    // invisible and impossible to interact with. Leave at least 15 minutes
+    // of room, mirroring the minimum block length enforced by resize.
+    final startMinute = _clampInt(rawStartMinute, 0, _minutesPerDay - 15);
     final title = await _showTitleDialog(context, dialogTitle: 'New time block');
     if (title == null) return;
     final endMinute = _clampInt(startMinute + _defaultDurationMinutes, startMinute + 15, _minutesPerDay);
@@ -187,6 +241,8 @@ class _DayGridState extends ConsumerState<_DayGrid> {
                         _createFreeformAt(_snapMinutesTo15(details.localPosition.dy / _minuteHeight)),
                   ),
                 ),
+                for (final event in widget.googleEvents)
+                  _GoogleEventTile(key: ValueKey('google-${event.id}'), event: event),
                 for (final block in widget.blocks)
                   _TimeBlockTile(key: ValueKey(block.id), block: block),
               ],
@@ -222,6 +278,59 @@ class _HourLines extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// A read-only overlay for an imported Google Calendar event. Rendered
+/// behind local [TimeBlock]s (added first in the Stack) and wrapped in
+/// [IgnorePointer] since it isn't draggable, resizable, or deletable —
+/// sync is one-way, so there's nothing local to mutate.
+class _GoogleEventTile extends StatelessWidget {
+  const _GoogleEventTile({super.key, required this.event});
+
+  final GoogleCalendarEvent event;
+
+  @override
+  Widget build(BuildContext context) {
+    final top = event.startMinute * _minuteHeight;
+    final height = (event.endMinute - event.startMinute) * _minuteHeight;
+    return Positioned(
+      top: top,
+      left: _labelWidth + 4,
+      right: 4,
+      height: height,
+      child: IgnorePointer(
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: AppColors.externalEventAccent.withValues(alpha: 0.24),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.externalEventAccent, width: 1),
+          ),
+          alignment: Alignment.topLeft,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.event, size: 11, color: AppColors.externalEventAccent),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  event.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppColors.externalEventAccent,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
