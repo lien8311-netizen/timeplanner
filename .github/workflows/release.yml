@@ -1,0 +1,73 @@
+name: Release
+
+# Builds installable artifacts on a tag push (v*) or manual trigger:
+# - Android .apk, built on Linux, signed with the release key if the repo
+#   secrets below are configured (falls back to the debug key otherwise —
+#   fine for personal testing, but that apk can't be used to update a
+#   release users already installed under the real key).
+# - macOS .dmg, built on a macos-latest runner (this can't be built on the
+#   Linux dev container the rest of this project runs in). Unsigned and
+#   unnotarized until an Apple Developer account + certificate are added as
+#   secrets — end users need to right-click > Open (or `xattr -cr` the .app)
+#   on first launch to get past Gatekeeper's "unidentified developer" block.
+#
+# Required repo secrets for a REAL signed Android release (optional):
+#   ANDROID_KEYSTORE_BASE64  - `base64 -i timeplanner-release.jks` output
+#   ANDROID_KEYSTORE_PASSWORD
+#   ANDROID_KEY_ALIAS
+#   ANDROID_KEY_PASSWORD
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+
+      - name: Configure release signing (if secrets are present)
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release.jks
+          cat > android/key.properties <<EOF
+          storePassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
+          keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
+          storeFile=release.jks
+          EOF
+
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: timeplanner-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+
+  macos-dmg:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter config --enable-macos-desktop
+      - run: flutter pub get
+      - run: flutter build macos --release
+
+      - name: Package into an unsigned .dmg
+        run: |
+          APP_PATH="build/macos/Build/Products/Release/timeplanner.app"
+          hdiutil create -volname "TimePlanner" -srcfolder "$APP_PATH" -ov -format UDZO TimePlanner.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: timeplanner-dmg
+          path: TimePlanner.dmg
