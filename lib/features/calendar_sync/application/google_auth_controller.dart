@@ -69,7 +69,7 @@ class GoogleAuthController extends _$GoogleAuthController {
   Future<void> _initialize() async {
     final signIn = GoogleSignIn.instance;
     try {
-      await signIn.initialize(clientId: GoogleConfig.macosClientId);
+      await signIn.initialize(clientId: GoogleConfig.applePlatformClientId);
     } catch (e) {
       state = state.copyWith(error: 'Sign-in unavailable: $e');
       return;
