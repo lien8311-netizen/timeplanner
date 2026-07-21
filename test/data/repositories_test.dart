@@ -77,4 +77,32 @@ void main() {
     expect(durations.single.subjectId, subjectId);
     expect(durations.single.totalMinutes, 120);
   });
+
+  test('foreign key onDelete: setNull is actually enforced by sqlite3', () async {
+    // sqlite3 does not enforce declared foreign keys unless
+    // `PRAGMA foreign_keys = ON` is issued per-connection (see
+    // AppDatabase.migration.beforeOpen). Without it, deleting a parent row
+    // silently leaves dangling ids in the child row instead of nulling them.
+    final goals = GoalsRepository(db);
+    final matrix = MatrixRepository(db);
+
+    final monthlyId = await goals.createMonthlyGoal(
+      year: 2026,
+      month: 7,
+      title: 'Ship the daily planner',
+    );
+    final matrixId = await matrix.create(
+      monthlyGoalId: monthlyId,
+      year: 2026,
+      month: 7,
+      title: 'Build 24h timebox grid',
+      quadrant: Quadrant.doNow,
+    );
+
+    await goals.deleteMonthlyGoal(monthlyId);
+
+    final item =
+        await (db.select(db.matrixItems)..where((t) => t.id.equals(matrixId))).getSingle();
+    expect(item.monthlyGoalId, isNull);
+  });
 }

@@ -29,6 +29,16 @@ class AppDatabase extends _$AppDatabase {
   @override
   int get schemaVersion => 1;
 
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        // sqlite3 does not enforce foreign key constraints (and therefore
+        // the onDelete: KeyAction.setNull behavior declared on the tables)
+        // unless this pragma is explicitly turned on for every connection.
+        beforeOpen: (details) async {
+          await customStatement('PRAGMA foreign_keys = ON');
+        },
+      );
+
   static QueryExecutor _openConnection() {
     return driftDatabase(name: 'timeplanner');
   }

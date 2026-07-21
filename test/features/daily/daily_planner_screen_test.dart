@@ -30,6 +30,11 @@ void main() {
       tester.element(find.byType(DailyPlannerScreen)),
     );
     container.read(selectedDayProvider.notifier).set(_testDay);
+    // One pump rebuilds with the new selected day, but timeBlocksForDayProvider
+    // is a StreamProvider — its first value arrives via a Drift query Future,
+    // which needs an extra pump to resolve before the grid replaces the
+    // loading spinner.
+    await tester.pump();
     await tester.pump();
     return container;
   }

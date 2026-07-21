@@ -95,4 +95,22 @@ void main() {
 
     await unmountAndClose(tester);
   });
+
+  testWidgets('deleting a to-do removes it from the list', (tester) async {
+    await pumpScreen(tester);
+
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Read chapter 4');
+    await tapAndSettle(tester, find.text('Add'));
+
+    expect(find.text('Read chapter 4'), findsOneWidget);
+
+    await tapAndSettle(tester, find.byIcon(Icons.delete_outline));
+
+    expect(find.text('Read chapter 4'), findsNothing);
+    expect(find.textContaining('No to-dos yet'), findsOneWidget);
+
+    await unmountAndClose(tester);
+  });
 }
