@@ -21,6 +21,26 @@ Color quadrantColor(Quadrant quadrant) => switch (quadrant) {
       Quadrant.eliminate => AppColors.quadrantEliminate,
     };
 
+/// Adjacent-quadrant swipe targets in the 2x2 grid (doNow TL, schedule TR,
+/// delegate BL, eliminate BR). Swiping toward a neighboring cell
+/// reclassifies the item into it — a directional-swipe reclassify gesture,
+/// adapted to a grid of already-placed items rather than a single
+/// brain-dump card stack. Diagonal neighbors (doNow<->eliminate,
+/// schedule<->delegate) have no direct swipe; use long-press-drag for those.
+Quadrant? _swipeTarget(Quadrant from, AxisDirection direction) {
+  return switch ((from, direction)) {
+    (Quadrant.doNow, AxisDirection.right) => Quadrant.schedule,
+    (Quadrant.doNow, AxisDirection.down) => Quadrant.delegate,
+    (Quadrant.schedule, AxisDirection.left) => Quadrant.doNow,
+    (Quadrant.schedule, AxisDirection.down) => Quadrant.eliminate,
+    (Quadrant.delegate, AxisDirection.up) => Quadrant.doNow,
+    (Quadrant.delegate, AxisDirection.right) => Quadrant.eliminate,
+    (Quadrant.eliminate, AxisDirection.up) => Quadrant.schedule,
+    (Quadrant.eliminate, AxisDirection.left) => Quadrant.delegate,
+    _ => null,
+  };
+}
+
 class MatrixScreen extends ConsumerWidget {
   const MatrixScreen({super.key});
 
@@ -205,13 +225,100 @@ class _QuadrantCell extends ConsumerWidget {
                     : ListView.builder(
                         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
                         itemCount: items.length,
-                        itemBuilder: (context, index) => _MatrixItemCard(item: items[index], accent: color),
+                        itemBuilder: (context, index) =>
+                            _SwipeableItemRow(item: items[index], accent: color),
                       ),
               ),
             ],
           ),
         );
       },
+    );
+  }
+}
+
+/// Wraps a [_MatrixItemCard] with a quick directional-swipe gesture that
+/// reclassifies the item into an adjacent quadrant (see [_swipeTarget]),
+/// echoing the reference app's "swipe to classify" flow. Uses a raw
+/// [Listener] rather than a [GestureDetector]/[PanGestureRecognizer] so it
+/// never enters the gesture arena and can't block the existing
+/// long-press-drag — a fast, decisive swipe (finishing well under the
+/// ~500ms long-press threshold) is treated as a reclassify; anything slower
+/// falls through to the drag-and-drop path untouched.
+class _SwipeableItemRow extends ConsumerStatefulWidget {
+  const _SwipeableItemRow({required this.item, required this.accent});
+
+  final MatrixItem item;
+  final Color accent;
+
+  @override
+  ConsumerState<_SwipeableItemRow> createState() => _SwipeableItemRowState();
+}
+
+class _SwipeableItemRowState extends ConsumerState<_SwipeableItemRow> {
+  // Distance a swipe must travel before it counts as a directional gesture
+  // rather than an incidental wobble during a tap (e.g. on the checkbox).
+  static const double _threshold = 56;
+  static const _quickSwipeWindow = Duration(milliseconds: 400);
+
+  Offset _drag = Offset.zero;
+  Duration? _downTimestamp;
+
+  void _handleDown(PointerDownEvent event) => _downTimestamp = event.timeStamp;
+
+  void _handleMove(PointerMoveEvent event) {
+    final downAt = _downTimestamp;
+    if (downAt != null && (event.timeStamp - downAt) >= _quickSwipeWindow) {
+      // Already past the point where this could still resolve as a quick
+      // swipe at pointer-up (see _handleUp) — this is most likely a genuine
+      // long-press-drag now, and LongPressDraggable is already rendering
+      // its own feedback/ghost for that. Stop accumulating (and stop
+      // paying for a setState on every pointer-move) so this widget's own
+      // translate/opacity doesn't keep animating on top of it.
+      return;
+    }
+    setState(() => _drag += event.delta);
+  }
+
+  void _resetDrag() => setState(() {
+        _drag = Offset.zero;
+        _downTimestamp = null;
+      });
+
+  void _handleUp(PointerUpEvent event) {
+    final downAt = _downTimestamp;
+    final wasQuick = downAt != null && (event.timeStamp - downAt) < _quickSwipeWindow;
+    if (wasQuick) {
+      final dx = _drag.dx;
+      final dy = _drag.dy;
+      AxisDirection? direction;
+      if (dx.abs() >= dy.abs() && dx.abs() > _threshold) {
+        direction = dx > 0 ? AxisDirection.right : AxisDirection.left;
+      } else if (dy.abs() > _threshold) {
+        direction = dy > 0 ? AxisDirection.down : AxisDirection.up;
+      }
+      final target = direction == null ? null : _swipeTarget(widget.item.quadrant, direction);
+      if (target != null) {
+        ref.read(matrixRepositoryProvider).setQuadrant(widget.item.id, target);
+      }
+    }
+    _resetDrag();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: _handleDown,
+      onPointerMove: _handleMove,
+      onPointerUp: _handleUp,
+      onPointerCancel: (_) => _resetDrag(),
+      child: Transform.translate(
+        offset: _drag * 0.35,
+        child: Opacity(
+          opacity: (1 - _drag.distance / 240).clamp(0.5, 1.0),
+          child: _MatrixItemCard(item: widget.item, accent: widget.accent),
+        ),
+      ),
     );
   }
 }
