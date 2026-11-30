@@ -15,7 +15,7 @@
 // DragTarget<Object> handling both the weekly-todo-drop-to-create and
 // existing-block-move interactions, per the hand-rolled approach.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 

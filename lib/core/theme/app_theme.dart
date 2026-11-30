@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// TimePlanner's visual identity: a warm "study journal" material language —
 /// terracotta ink accents over paper-cream / graphite surfaces, rather than

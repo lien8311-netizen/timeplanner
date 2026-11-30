@@ -50,6 +50,7 @@ dependencies:
   extension_google_sign_in_as_googleapis_auth: ^3.0.0
   googleapis: ^16.0.0
 
+  material_ui: ^1.11.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

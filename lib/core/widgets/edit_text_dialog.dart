@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Result of [showEditTextDialog]: null if cancelled.
 class EditTextResult {
